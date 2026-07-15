@@ -19,7 +19,7 @@ from .settings import (
 
 __all__ = [
     'divider_positions', 'elapsed_fraction', 'elapsed_pct', 'expand_popup_fields', 'field_period', 'fit_tooltip', 'format_clock', 'format_credits',
-    'format_tooltip', 'is_active_quota', 'parse_field_name', 'popup_label', 'resolve_icon_fields', 'time_until', 'tooltip_label',
+    'format_energy', 'format_tooltip', 'is_active_quota', 'parse_field_name', 'popup_label', 'resolve_icon_fields', 'time_until', 'tooltip_label',
 ]
 
 PERIOD_5H = 5 * 3600
@@ -632,6 +632,21 @@ def format_credits(minor_units: float, currency: str | None = None, decimal_plac
         if symbol:
             return f'{symbol}\u00a0{amount:.{places}f}'
         return f'{amount:.{places}f}'
+
+
+def format_energy(watt_hours: float) -> str:
+    """Format an estimated Wh figure, switching to kWh above 1000 Wh.
+
+    Parameters
+    ----------
+    watt_hours : float
+        Estimated energy in watt-hours.
+    """
+    if watt_hours >= 1000:
+        return f'{watt_hours / 1000:.2f} kWh'
+    if watt_hours >= 10:
+        return f'{watt_hours:.0f} Wh'
+    return f'{watt_hours:.1f} Wh'
 
 
 def format_tooltip(data: dict[str, Any]) -> str:

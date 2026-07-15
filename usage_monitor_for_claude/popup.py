@@ -24,14 +24,16 @@ import webview  # type: ignore[import-untyped]  # no type stubs available
 
 from . import __version__
 from .claude_cli import CHANGELOG_URL, find_installations
+from .energy import energy_summary
 from .forecast import usage_forecast
 from .formatting import (
-    divider_positions, elapsed_pct, expand_popup_fields, field_period, format_credits, popup_label, resolve_icon_fields, time_until,
+    divider_positions, elapsed_pct, expand_popup_fields, field_period, format_credits, format_energy, popup_label, resolve_icon_fields, time_until,
 )
 from .i18n import T
 from .platforms.popup import REUSE_WINDOW, WINDOW_KWARGS, PopupHost, popup_url
 from .settings import (
-    BAR_BG, BAR_DIVIDER, BAR_FG, BAR_FG_WARN, BAR_MARKER, BG, COMPACT_HIDE, FG, FG_DIM, FG_HEADING, FG_LINK, FORECAST_CHART, ICON_FIELDS, POPUP_FIELDS,
+    BAR_BG, BAR_DIVIDER, BAR_FG, BAR_FG_WARN, BAR_MARKER, BG, COMPACT_HIDE, ENERGY_ENABLED, FG, FG_DIM, FG_HEADING, FG_LINK, FORECAST_CHART, ICON_FIELDS,
+    POPUP_FIELDS,
 )
 
 _POPUP_DIR = Path(__file__).parent / 'popup'
@@ -202,6 +204,15 @@ def _snapshot_to_dict(
                         'balance_text': balance_text,
                     }
 
+    # Energy estimate (from local transcript token counts, not the OAuth usage API)
+    energy = None
+    if ENERGY_ENABLED:
+        summary = energy_summary()
+        energy = {
+            'week_text': format_energy(summary['week_wh']),
+            'month_text': format_energy(summary['month_wh']),
+        }
+
     # Installations
     if installations is None:
         installations = [{'name': i.name, 'version': i.version} for i in find_installations()]
@@ -227,6 +238,7 @@ def _snapshot_to_dict(
         'profile': profile,
         'usage': usage,
         'extra': extra,
+        'energy': energy,
         'installations': installations,
         'status': status,
     }
@@ -242,6 +254,8 @@ def _init_config(snap: CacheSnapshot, next_poll_time: float | None = None) -> di
         't': {
             'title': T['popup_title'], 'account': T['account'], 'email': T['email'], 'plan': T['plan'],
             'usage': T['usage'], 'extra_usage': T['extra_usage'], 'forecast_now': T['forecast_now'],
+            'energy': T['energy'], 'energy_week': T['energy_week'], 'energy_month': T['energy_month'],
+            'energy_hint': T['energy_hint'],
             'claude_code': T['claude_code'], 'changelog': T['changelog'],
             'refresh': T['refresh'],
             'pin_popup': T['pin_popup'], 'unpin_popup': T['unpin_popup'],
