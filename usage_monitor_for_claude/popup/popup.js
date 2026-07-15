@@ -28,6 +28,10 @@ function init(config) {
     document.getElementById('labelPlan').textContent = translations.plan;
     document.getElementById('headingUsage').textContent = translations.usage;
     document.getElementById('headingExtraUsage').textContent = translations.extra_usage;
+    document.getElementById('headingEnergy').textContent = translations.energy;
+    document.getElementById('labelEnergyWeek').textContent = translations.energy_week;
+    document.getElementById('labelEnergyMonth').textContent = translations.energy_month;
+    document.getElementById('energyHint').textContent = translations.energy_hint;
     document.getElementById('headingClaudeCode').textContent = translations.claude_code;
 
     const changelogLink = document.getElementById('changelogLink');
@@ -54,6 +58,9 @@ function init(config) {
         extraBarContainer: document.getElementById('extraBarContainer'),
         extraFill: document.getElementById('extraFill'),
         extraBalance: document.getElementById('extraBalance'),
+        energySection: document.getElementById('energySection'),
+        energyWeekValue: document.getElementById('energyWeekValue'),
+        energyMonthValue: document.getElementById('energyMonthValue'),
         installSection: document.getElementById('installSection'),
         installRows: document.getElementById('installRows'),
         statusSection: document.getElementById('statusSection'),
@@ -192,6 +199,13 @@ function updateData(data) {
         els.extraFill.style.width = `${data.extra.fill_pct * 100}%`;
         els.extraBalance.textContent = data.extra.balance_text || '';
         els.extraBalance.style.display = data.extra.balance_text ? '' : 'none';
+    }
+
+    const hasEnergy = !!data.energy;
+    els.energySection.classList.toggle('visible', hasEnergy);
+    if (hasEnergy) {
+        els.energyWeekValue.textContent = data.energy.week_text;
+        els.energyMonthValue.textContent = data.energy.month_text;
     }
 
     const hasInstalls = !!data.installations?.length;

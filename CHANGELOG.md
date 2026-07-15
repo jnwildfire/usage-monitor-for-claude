@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Estimated energy section in the popup, showing electricity use for the current week and month. Computed from token counts already logged locally by Claude Code (`~/.claude/projects/**/*.jsonl`) - a different, local-only data source from the OAuth usage API, which has no token counts, only quota percentages. Anthropic does not publish a per-token energy figure, so this is an order-of-magnitude estimate using configurable Wh/1K-token rates; see [docs/energy-estimate.md](docs/energy-estimate.md) for the methodology. Disable with `"energy_enabled": false`
 - The Extra Usage section in the detail popup now also shows the prepaid usage credits you have left to pay for it, so you can tell whether work can continue instead of only seeing what has been spent (thanks to [@TheConfax](https://github.com/TheConfax) for the contribution)
 
 ### Changed
