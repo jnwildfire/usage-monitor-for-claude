@@ -71,6 +71,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Estimated energy section in the popup, showing electricity use for the current week and month. Computed from token counts already logged locally by Claude Code (`~/.claude/projects/**/*.jsonl`) - a different, local-only data source from the OAuth usage API, which has no token counts, only quota percentages. Anthropic does not publish a per-token energy figure, so this is an order-of-magnitude estimate using configurable Wh/1K-token rates; see [docs/energy-estimate.md](docs/energy-estimate.md) for the methodology. Disable with `"energy_enabled": false`
 - The Extra Usage section in the detail popup now also shows the prepaid usage credits you have left to pay for it, so you can tell whether work can continue instead of only seeing what has been spent (thanks to [@TheConfax](https://github.com/TheConfax) for the contribution)
+- `energy_refresh_interval_hours` (default `1`) - how often the background thread rescans transcripts for the energy estimate
 
 ### Changed
 
@@ -81,6 +82,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Opening the popup could take tens of seconds on a heavily used machine: the energy estimate's transcript scan ran synchronously on the popup's UI thread whenever its 60-second cache expired, blocking the window from showing until the scan finished. The scan now runs only in a background thread on `energy_refresh_interval_hours`, and the popup always reads the last cached result instead of triggering a scan itself
 - The detail popup no longer greys out and stops updating when you leave the mouse alone - while it is open and visible, usage keeps refreshing at the normal interval
 - Verbose output now follows a redirect, so `UsageMonitorForClaude.exe --verbose > log.txt` writes a usable file - previously the diagnostics always went to the console window and the file stayed empty, leaving no way to attach a log to a bug report (thanks to [@mjtlsnelling-art](https://github.com/mjtlsnelling-art) for reporting [#89](https://github.com/jens-duttke/usage-monitor-for-claude/issues/89))
 - The detail popup no longer shows a bar for quota types the API lists before they apply to your account - previously one appeared under an internal code name, stuck at 0%, with no countdown and no time marker. Event commands no longer receive variables for such a quota either, and the bar shows up on its own once the quota becomes active (thanks to [@TheConfax](https://github.com/TheConfax) for the contribution)

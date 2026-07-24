@@ -30,8 +30,8 @@ __all__ = [
     'ALERT_EXTRA_USAGE_SPENT', 'ALERT_TIME_AWARE', 'ALERT_TIME_AWARE_BELOW',
     'BAR_BG', 'BAR_DIVIDER', 'BAR_FG', 'BAR_FG_WARN', 'BAR_MARKER', 'BG',
     'CLI_COMMAND', 'COMPACT_HIDE', 'CURRENCY_SYMBOL',
-    'ENERGY_ENABLED', 'ENERGY_WH_PER_1K_CACHE_READ_TOKENS', 'ENERGY_WH_PER_1K_INPUT_TOKENS',
-    'ENERGY_WH_PER_1K_OUTPUT_TOKENS',
+    'ENERGY_ENABLED', 'ENERGY_REFRESH_INTERVAL_HOURS', 'ENERGY_WH_PER_1K_CACHE_READ_TOKENS',
+    'ENERGY_WH_PER_1K_INPUT_TOKENS', 'ENERGY_WH_PER_1K_OUTPUT_TOKENS',
     'FG', 'FG_DIM', 'FG_HEADING', 'FG_LINK', 'FORECAST_CHART',
     'ICON_DARK', 'ICON_FIELDS', 'ICON_LIGHT', 'ICON_STYLE', 'IDLE_INTERVAL', 'IDLE_PAUSE',
     'LANGUAGE', 'MAX_BACKOFF', 'MCP_SERVER', 'NOTIFY_CLAUDE_UPDATE',
@@ -51,6 +51,7 @@ _NUMERIC_BOUNDS: dict[str, int] = {
     'max_backoff': 1,
     'idle_pause': 0,
     'idle_interval': 1,
+    'energy_refresh_interval_hours': 1,
 }
 _COLOR_KEYS = frozenset({'bg', 'fg', 'fg_dim', 'fg_heading', 'fg_link', 'bar_bg', 'bar_fg', 'bar_fg_warn', 'bar_divider', 'bar_marker'})
 _ICON_KEYS = frozenset({'icon_light', 'icon_dark'})
@@ -523,6 +524,10 @@ ENERGY_ENABLED: bool = _S.get('energy_enabled', True)
 ENERGY_WH_PER_1K_INPUT_TOKENS: float = _S.get('energy_wh_per_1k_input_tokens', 0.05)
 ENERGY_WH_PER_1K_OUTPUT_TOKENS: float = _S.get('energy_wh_per_1k_output_tokens', 0.4)
 ENERGY_WH_PER_1K_CACHE_READ_TOKENS: float = _S.get('energy_wh_per_1k_cache_read_tokens', 0.005)
+# Hours between background transcript rescans (see app.py::_energy_refresh_loop).
+# Opening the popup always reads the cached result, so this only controls how
+# stale the figure can get, not how long the popup takes to open.
+ENERGY_REFRESH_INTERVAL_HOURS: int = _S.get('energy_refresh_interval_hours', 1)
 
 # Event commands.  The quick action is the one a user triggers directly - by
 # double-clicking the tray icon where the system reports that, and from the

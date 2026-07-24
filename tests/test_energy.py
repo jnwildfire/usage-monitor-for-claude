@@ -16,7 +16,9 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from usage_monitor_for_claude import energy as energy_mod
-from usage_monitor_for_claude.energy import TokenTotals, _estimate_wh, _iter_usage_records, _period_starts, energy_summary
+from usage_monitor_for_claude.energy import (
+    TokenTotals, _estimate_wh, _iter_usage_records, _period_starts, energy_summary, get_cached_summary,
+)
 
 
 def _write_record(
@@ -215,6 +217,34 @@ class TestEnergySummary(unittest.TestCase):
                 _write_record(projects / 'a.jsonl', timestamp=datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z'))
                 second = energy_summary()
                 self.assertNotEqual(second['week_tokens'], first['week_tokens'])
+
+
+# ---------------------------------------------------------------------------
+# get_cached_summary
+# ---------------------------------------------------------------------------
+
+class TestGetCachedSummary(unittest.TestCase):
+    """Tests for get_cached_summary() - the non-scanning accessor the popup uses."""
+
+    def setUp(self):
+        energy_mod._cached_summary = None
+        energy_mod._cached_at = 0.0
+
+    def test_returns_none_before_any_scan(self):
+        """Before the background thread's first scan, there is nothing to show yet."""
+        self.assertIsNone(get_cached_summary())
+
+    def test_never_triggers_a_scan(self):
+        """Calling it must never scan transcripts, unlike energy_summary()."""
+        with patch.object(energy_mod, '_iter_usage_records', side_effect=AssertionError('must not scan')):
+            self.assertIsNone(get_cached_summary())
+
+    def test_returns_whatever_energy_summary_last_cached(self):
+        with TemporaryDirectory() as tmp:
+            projects = Path(tmp)
+            with patch.object(energy_mod, 'PROJECTS_DIR', projects):
+                computed = energy_summary()
+            self.assertEqual(get_cached_summary(), computed)
 
 
 if __name__ == '__main__':

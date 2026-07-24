@@ -291,9 +291,12 @@ Lets Claude Code and Claude Desktop ask the app how much of your quota is left. 
 
 The popup shows an estimated electricity figure for the current week and month, computed from local token counts logged by Claude Code (not from the OAuth usage API, which has no token data). This is a rough order-of-magnitude estimate, not a measurement - see [Energy Estimate](energy-estimate.md) for the full methodology and where the default rates come from.
 
+Scanning transcripts happens on a background timer, not when the popup opens - the popup only ever reads the last computed figure, so opening it never blocks on disk I/O.
+
 | Key | Default | Description |
 |-----|---------|--------------|
 | `energy_enabled` | `true` | Set to `false` to hide the energy section and skip scanning transcripts entirely |
+| `energy_refresh_interval_hours` | `1` | Hours between background transcript rescans. Lower values keep the figure fresher at the cost of more frequent disk scans |
 | `energy_wh_per_1k_output_tokens` | `0.4` | Estimated Wh per 1000 output (generated) tokens |
 | `energy_wh_per_1k_input_tokens` | `0.05` | Estimated Wh per 1000 fresh input/cache-write tokens |
 | `energy_wh_per_1k_cache_read_tokens` | `0.005` | Estimated Wh per 1000 cache-read tokens |

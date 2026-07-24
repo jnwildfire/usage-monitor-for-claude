@@ -20,6 +20,7 @@ from .api import api_headers, read_access_token
 from .cache import RESET_BUFFER, UsageCache, reset_offsets
 from .claude_cli import PROJECT_URL
 from .command import run_event_command
+from .energy import energy_summary
 from .instance_id import effective_config_dir, is_default_config_dir
 from .platforms import (
     TOOLTIP_MAX_LENGTH, autostart_supported, get_idle_seconds, install_tray_activate_handler, install_tray_click_handler,
@@ -27,9 +28,10 @@ from .platforms import (
     show_notification, sync_autostart_path, taskbar_uses_light_theme, watch_theme_change,
 )
 from .settings import (
-    ALERT_EXTRA_USAGE_SPENT, ALERT_TIME_AWARE, ALERT_TIME_AWARE_BELOW, ICON_FIELDS, IDLE_INTERVAL, IDLE_PAUSE, MCP_SERVER,
-    NOTIFY_CLAUDE_UPDATE, ON_RESET_COMMAND, ON_STARTUP_COMMAND, ON_THRESHOLD_COMMAND, POLL_ERROR, POLL_FAST,
-    POLL_FAST_EXTRA, POLL_INTERVAL, POPUP_FIELDS, QUICK_ACTION_COMMAND, get_alert_thresholds,
+    ALERT_EXTRA_USAGE_SPENT, ALERT_TIME_AWARE, ALERT_TIME_AWARE_BELOW, ENERGY_ENABLED, ENERGY_REFRESH_INTERVAL_HOURS,
+    ICON_FIELDS, IDLE_INTERVAL, IDLE_PAUSE, MCP_SERVER, NOTIFY_CLAUDE_UPDATE, ON_RESET_COMMAND, ON_STARTUP_COMMAND,
+    ON_THRESHOLD_COMMAND, POLL_ERROR, POLL_FAST, POLL_FAST_EXTRA, POLL_INTERVAL, POPUP_FIELDS, QUICK_ACTION_COMMAND,
+    get_alert_thresholds,
 )
 from .formatting import (
     elapsed_pct, field_period, fit_tooltip, format_credits, format_tooltip, is_active_quota, parse_field_name, popup_label, resolve_icon_fields,
@@ -1067,6 +1069,32 @@ class UsageMonitorForClaude:
                     self._next_poll_time = target
                 throttled_seen = throttled_now
 
+    # Energy estimate
+
+    def _energy_refresh_loop(self) -> None:
+        """Rescan transcripts for the energy estimate on a slow background cadence.
+
+        Scanning ``~/.claude/projects/**/*.jsonl`` can take a long time on a
+        heavily used machine, so it must never run on the popup's UI thread
+        (that was the original bug: opening the popup blocked on this scan).
+        This loop does the scan here instead, and the popup only ever reads
+        the cached result via ``energy.get_cached_summary()``.
+        """
+        try:
+            energy_summary(force=True)
+        except Exception:
+            pass
+        while self.running:
+            deadline = time.time() + ENERGY_REFRESH_INTERVAL_HOURS * 3600
+            while self.running and time.time() < deadline:
+                time.sleep(5)
+            if not self.running:
+                break
+            try:
+                energy_summary(force=True)
+            except Exception:
+                pass
+
     # Lifecycle
 
     def _on_icon_ready(self, icon: Any) -> None:
@@ -1080,6 +1108,8 @@ class UsageMonitorForClaude:
             threading.Thread(target=watch_theme_change, args=(self._on_theme_changed,), daemon=True).start()
             if MCP_SERVER:
                 start_mcp_server(lambda: self.cache.snapshot)
+            if ENERGY_ENABLED:
+                threading.Thread(target=self._energy_refresh_loop, daemon=True).start()
             self.poll_loop()
         except Exception:
             crash_log(traceback.format_exc())

@@ -24,7 +24,7 @@ import webview  # type: ignore[import-untyped]  # no type stubs available
 
 from . import __version__
 from .claude_cli import CHANGELOG_URL, find_installations
-from .energy import energy_summary
+from .energy import get_cached_summary
 from .forecast import usage_forecast
 from .formatting import (
     divider_positions, elapsed_pct, expand_popup_fields, field_period, format_credits, format_energy, popup_label, resolve_icon_fields, time_until,
@@ -204,14 +204,17 @@ def _snapshot_to_dict(
                         'balance_text': balance_text,
                     }
 
-    # Energy estimate (from local transcript token counts, not the OAuth usage API)
+    # Energy estimate (from local transcript token counts, not the OAuth usage API).
+    # Reads whatever the background refresh thread last computed - never scans
+    # transcripts here, so opening the popup never blocks on disk I/O.
     energy = None
     if ENERGY_ENABLED:
-        summary = energy_summary()
-        energy = {
-            'week_text': format_energy(summary['week_wh']),
-            'month_text': format_energy(summary['month_wh']),
-        }
+        summary = get_cached_summary()
+        if summary is not None:
+            energy = {
+                'week_text': format_energy(summary['week_wh']),
+                'month_text': format_energy(summary['month_wh']),
+            }
 
     # Installations
     if installations is None:

@@ -3992,5 +3992,73 @@ class TestManualRefresh(unittest.TestCase):
         worker.return_value.start.assert_called_once_with()
 
 
+# ---------------------------------------------------------------------------
+# _energy_refresh_loop
+# ---------------------------------------------------------------------------
+
+class TestEnergyRefreshLoop(unittest.TestCase):
+    """Tests for _energy_refresh_loop() - the background transcript rescan.
+
+    The scan itself (energy_summary) must never run on the popup's UI
+    thread - see the bug this fixes in energy.py's module docstring.
+    These tests only check the loop's control flow (scans immediately,
+    then on each interval, stops when the app stops, swallows errors);
+    the scan logic itself is covered in test_energy.py.
+    """
+
+    def test_scans_immediately_on_start(self):
+        """The first scan happens right away, before waiting out any interval."""
+        app = _make_app()
+        app.running = True
+        with patch('usage_monitor_for_claude.app.energy_summary') as mock_energy, \
+             patch('usage_monitor_for_claude.app.time.sleep', side_effect=lambda s: setattr(app, 'running', False)):
+            app._energy_refresh_loop()
+        mock_energy.assert_called_once_with(force=True)
+        _cleanup(app)
+
+    def test_rescans_after_interval_elapses(self):
+        """A second scan happens once the refresh interval has passed."""
+        app = _make_app()
+        app.running = True
+        calls: list[bool] = []
+
+        def fake_energy(*, force: bool) -> None:
+            calls.append(force)
+            if len(calls) >= 2:
+                app.running = False
+
+        clock = [0.0]
+
+        def fake_sleep(_seconds: float) -> None:
+            clock[0] += 10 * 3600  # jump well past any refresh interval
+
+        with patch('usage_monitor_for_claude.app.energy_summary', side_effect=fake_energy), \
+             patch('usage_monitor_for_claude.app.time.time', side_effect=lambda: clock[0]), \
+             patch('usage_monitor_for_claude.app.time.sleep', side_effect=fake_sleep):
+            app._energy_refresh_loop()
+
+        self.assertEqual(calls, [True, True])
+        _cleanup(app)
+
+    def test_stops_promptly_when_app_stops_mid_wait(self):
+        """The interval wait is polled in short slices so shutdown isn't delayed."""
+        app = _make_app()
+        app.running = True
+        with patch('usage_monitor_for_claude.app.energy_summary'), \
+             patch('usage_monitor_for_claude.app.time.sleep', side_effect=lambda s: setattr(app, 'running', False)):
+            app._energy_refresh_loop()
+        self.assertFalse(app.running)
+        _cleanup(app)
+
+    def test_exceptions_from_energy_summary_are_swallowed(self):
+        """A scan failure (e.g. a locked transcript file) must not kill the thread."""
+        app = _make_app()
+        app.running = True
+        with patch('usage_monitor_for_claude.app.energy_summary', side_effect=RuntimeError('boom')), \
+             patch('usage_monitor_for_claude.app.time.sleep', side_effect=lambda s: setattr(app, 'running', False)):
+            app._energy_refresh_loop()  # must not raise
+        _cleanup(app)
+
+
 if __name__ == '__main__':
     unittest.main()
