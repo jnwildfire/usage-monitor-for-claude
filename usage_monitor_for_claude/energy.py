@@ -15,6 +15,14 @@ Token counts come from the transcript files Claude Code writes to
 ``message.usage`` object with input/output/cache token counts) - a
 different, local-only data source from the OAuth usage API in ``api.py``,
 which only reports quota utilization percentages, not token counts.
+
+Scanning every transcript line under ``~/.claude/projects`` is not free -
+on a heavily used machine it can take tens of seconds. ``energy_summary()``
+does the actual scan and is only ever called from a background thread
+(``app.py::_energy_refresh_loop``, on ``ENERGY_REFRESH_INTERVAL_HOURS``).
+The popup reads the result via ``get_cached_summary()``, which never
+scans and never blocks - it just returns whatever was last computed (or
+``None`` before the first background scan has completed).
 """
 from __future__ import annotations
 
@@ -30,7 +38,7 @@ from .settings import (
     ENERGY_WH_PER_1K_CACHE_READ_TOKENS, ENERGY_WH_PER_1K_INPUT_TOKENS, ENERGY_WH_PER_1K_OUTPUT_TOKENS,
 )
 
-__all__ = ['PROJECTS_DIR', 'TokenTotals', 'energy_summary']
+__all__ = ['PROJECTS_DIR', 'TokenTotals', 'energy_summary', 'get_cached_summary']
 
 PROJECTS_DIR = CLAUDE_CONFIG_DIR / 'projects'
 
@@ -170,11 +178,12 @@ _cached_at = 0.0
 
 
 def energy_summary(*, force: bool = False) -> dict[str, Any]:
-    """Return estimated energy use for the current week and current month.
+    """Scan transcripts and return estimated energy use for the current week/month.
 
-    Cached for ``_CACHE_TTL`` seconds - scanning transcripts is fast
-    (well under a second for typical usage), but there is no need to
-    redo it on every 2-second popup refresh tick.
+    This does the actual (potentially slow) transcript scan. Only call it
+    from a background thread - see the module docstring. Cached for
+    ``_CACHE_TTL`` seconds so a burst of calls within that window doesn't
+    re-scan; ``force=True`` bypasses the cache unconditionally.
 
     Returns
     -------
@@ -208,3 +217,14 @@ def energy_summary(*, force: bool = False) -> dict[str, Any]:
         _cached_summary = summary
         _cached_at = time.time()
         return summary
+
+
+def get_cached_summary() -> dict[str, Any] | None:
+    """Return the last computed energy summary without scanning transcripts.
+
+    Safe to call from the UI thread on every popup open/refresh - it
+    never touches disk. Returns ``None`` until the background thread's
+    first scan (shortly after app startup) has completed.
+    """
+    with _cache_lock:
+        return _cached_summary

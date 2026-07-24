@@ -22,6 +22,10 @@ These defaults are round numbers picked to sit within the range of public estima
 
 If you have better numbers (e.g. from a specific published disclosure you trust more), override the three rates in `usage-monitor-settings.json` - see [Configuration](configuration.md#energy-estimate).
 
+## How often it updates
+
+Scanning every transcript line can take a while on a heavily used machine, so it never runs when you open the popup - a background thread rescans on a timer instead (`energy_refresh_interval_hours`, default 1 hour) and the popup just displays whatever that thread last computed. Opening the popup is therefore always instant regardless of transcript volume; the figure itself can be up to one refresh interval old.
+
 ## Disabling it
 
 Set `"energy_enabled": false` in `usage-monitor-settings.json` if you'd rather not scan local transcripts or see the section at all.
