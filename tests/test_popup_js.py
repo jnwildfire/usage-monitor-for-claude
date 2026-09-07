@@ -111,6 +111,7 @@ function makeEls() {
         'accountSection', 'emailRow', 'emailValue', 'planRow', 'planValue',
         'usageSection', 'headingUsage', 'usageBars',
         'extraSection', 'extraSpent', 'extraPct', 'extraBarContainer', 'extraFill', 'extraBalance',
+        'energySection', 'energyWeekValue', 'energyMonthValue',
         'installSection', 'installRows', 'statusSection', 'statusText',
     ];
     return Object.fromEntries(names.map((name) => [name, document.createElement('div')]));
