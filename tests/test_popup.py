@@ -17,7 +17,7 @@ from unittest.mock import MagicMock, patch
 
 from usage_monitor_for_claude.cache import CacheSnapshot
 from usage_monitor_for_claude.popup import (
-    PopupWindowCache, UsagePopup, _init_config, _readable_identifier, _snapshot_to_dict, _usage_entries, new_window_cache,
+    PopupWindowCache, UsagePopup, _bar_pace, _init_config, _readable_identifier, _snapshot_to_dict, _usage_entries, new_window_cache,
 )
 
 
@@ -738,6 +738,91 @@ class TestSnapshotToDict(unittest.TestCase):
         """Result always has profile, usage, extra, energy, installations, status."""
         result = _snapshot_to_dict(_snap(), installations=[])
         self.assertEqual(set(result.keys()), {'profile', 'usage', 'extra', 'energy', 'installations', 'status'})
+
+
+def _weekly_with_share(base_pct=66.0, used=38.0, allowance=50.0):
+    """Usage with a weekly quota and a Fable limit that has used *used* percent of it."""
+    reset = (datetime.now(timezone.utc) + timedelta(days=2)).isoformat()
+    return {
+        'seven_day': {'utilization': base_pct, 'resets_at': reset},
+        'seven_day_fable': {'utilization': 76.0, 'resets_at': reset, 'from_account_limits': True,
+                            'share': {'of': 'seven_day', 'model': 'Fable', 'used': used, 'allowance': allowance}},
+    }
+
+
+@patch('usage_monitor_for_claude.popup.FORECAST_CHART', False)
+@patch('usage_monitor_for_claude.popup.POPUP_FIELDS', ['*'])
+class TestModelShares(unittest.TestCase):
+    """The models' shares of a quota: segments on its bar, named in its tooltip, and a striped bar for the model's own limit."""
+
+    def _entries(self, usage):
+        return {entry['key']: entry for entry in _snapshot_to_dict(_snap(usage=usage), installations=[])['usage']}
+
+    def test_base_quota_carries_segment_and_tooltip(self):
+        entry = self._entries(_weekly_with_share())['seven_day']
+        self.assertEqual(entry['segments'], [{'model': 'Fable', 'left': 0.0, 'width': 0.38}])
+        self.assertEqual(entry['share_title'], 'Fable 38% (up to 50%) \u00b7 other models 28%')
+        self.assertFalse(entry['striped'])
+
+    def test_scoped_quota_is_striped_without_segments(self):
+        entry = self._entries(_weekly_with_share())['seven_day_fable']
+        self.assertEqual((entry['segments'], entry['share_title'], entry['striped']), ([], '', True))
+
+    def test_no_remainder_when_the_model_used_it_all(self):
+        entry = self._entries(_weekly_with_share(base_pct=38.0, used=38.0))['seven_day']
+        self.assertEqual(entry['share_title'], 'Fable 38% (up to 50%)')
+
+    def test_tooltip_without_allowance(self):
+        entry = self._entries(_weekly_with_share(allowance=None))['seven_day']
+        self.assertEqual(entry['share_title'], 'Fable 38% \u00b7 other models 28%')
+
+    def test_segment_never_leaves_the_bar(self):
+        entry = self._entries(_weekly_with_share(base_pct=100.0, used=130.0))['seven_day']
+        self.assertEqual(entry['segments'][0]['width'], 1.0)
+
+    def test_share_of_a_quota_not_shown_is_ignored(self):
+        usage = _weekly_with_share()
+        usage['seven_day_fable']['share']['of'] = 'monthly'
+        self.assertEqual(self._entries(usage)['seven_day']['segments'], [])
+
+
+@patch('usage_monitor_for_claude.popup.POPUP_FIELDS', ['*'])
+class TestBarPace(unittest.TestCase):
+    """Where the current pace leads each bar by its reset."""
+
+    def _entries(self, usage):
+        return {entry['key']: entry for entry in _snapshot_to_dict(_snap(usage=usage), installations=[])['usage']}
+
+    @patch('usage_monitor_for_claude.popup.FORECAST_CHART', False)
+    def test_each_bar_gets_its_pace(self):
+        """Five of seven days gone: 66% leads to ~92% and 76% to ~106%, so the Fable limit runs out first."""
+        entries = self._entries(_weekly_with_share())
+        weekly, fable = entries['seven_day']['pace'], entries['seven_day_fable']['pace']
+        self.assertEqual((weekly['text'], weekly['warn']), ('~92% at reset', False))
+        self.assertAlmostEqual(weekly['rel'], 0.924, places=2)
+        self.assertEqual(weekly['title'], 'At this pace: ~92% at reset')
+        self.assertTrue(fable['warn'])
+        self.assertEqual(fable['rel'], 1.0)
+        self.assertTrue(fable['text'].startswith('empty ~'))
+
+    @patch('usage_monitor_for_claude.popup.FORECAST_CHART', True)
+    @patch('usage_monitor_for_claude.popup.ICON_FIELDS', ['seven_day'])
+    def test_quota_drawn_as_chart_has_no_bar_pace(self):
+        entries = self._entries(_weekly_with_share())
+        self.assertIsNotNone(entries['seven_day']['chart'])
+        self.assertIsNone(entries['seven_day']['pace'])
+        self.assertIsNotNone(entries['seven_day_fable']['pace'])
+
+    def test_no_projection_means_no_pace(self):
+        """Too early in the window, or already exhausted: nothing to project."""
+        self.assertIsNone(_bar_pace(None))
+        self.assertIsNone(_bar_pace({'projection': [], 'runs_out': True, 'summary': '', 'short_summary': ''}))
+
+    def test_projection_end_is_the_pace(self):
+        forecast = {'projection': [[0.5, 40.0], [1.0, 71.4]], 'runs_out': False, 'summary': 'At this pace: ~71% at reset', 'short_summary': '~71% at reset'}
+        pace = _bar_pace(forecast)
+        self.assertAlmostEqual(pace.pop('rel'), 0.714)
+        self.assertEqual(pace, {'warn': False, 'text': '~71% at reset', 'title': 'At this pace: ~71% at reset'})
 
 
 # ---------------------------------------------------------------------------

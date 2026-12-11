@@ -821,6 +821,52 @@ class TestMergeScopedLimits(unittest.TestCase):
         self.assertEqual(expand_popup_fields(['*'], _merge_scoped_limits(data)), ['monthly', 'monthly_sonnet'])
 
 
+class TestScopedShares(unittest.TestCase):
+    """Tests for the share of its group's limit that _merge_scoped_limits() attaches to a model-scoped field."""
+
+    @staticmethod
+    def _with_shares(shares):
+        data = _response_with_scoped('Fable', 76, _SEVEN_DAY_RESET)
+        data['weekly_scoped_shares'] = shares
+        return data
+
+    def test_share_attached_to_synthetic_field(self):
+        """The share names the field it is part of, the model, its used percentage and its allowance."""
+        data = self._with_shares([{'limit_index': 2, 'used_percent_of_weekly': 38, 'allowance_percent_of_weekly': 50}])
+        result = _merge_scoped_limits(data)
+        self.assertEqual(result['seven_day_fable']['share'], {'of': 'seven_day', 'model': 'Fable', 'used': 38.0, 'allowance': 50.0})
+
+    def test_share_matched_by_limit_index_not_position(self):
+        """An entry pointing at another limit leaves the scoped field without a share."""
+        data = self._with_shares([{'limit_index': 1, 'used_percent_of_weekly': 38, 'allowance_percent_of_weekly': 50}])
+        self.assertNotIn('share', _merge_scoped_limits(data)['seven_day_fable'])
+
+    def test_missing_allowance_is_none(self):
+        data = self._with_shares([{'limit_index': 2, 'used_percent_of_weekly': 12.5}])
+        share = _merge_scoped_limits(data)['seven_day_fable']['share']
+        self.assertEqual((share['used'], share['allowance']), (12.5, None))
+
+    def test_no_shares_block_means_no_share(self):
+        self.assertNotIn('share', _merge_scoped_limits(_response_with_scoped('Fable', 76, _SEVEN_DAY_RESET))['seven_day_fable'])
+
+    def test_malformed_entries_are_ignored(self):
+        """A shape change in the undocumented block never raises and never yields a share."""
+        for shares in ('not a list', [None], [{'limit_index': '2', 'used_percent_of_weekly': 38}],
+                       [{'limit_index': True, 'used_percent_of_weekly': 38}], [{'limit_index': 2, 'used_percent_of_weekly': '38'}],
+                       [{'limit_index': 2, 'used_percent_of_weekly': None}], [{'limit_index': 2}]):
+            with self.subTest(shares=shares):
+                self.assertNotIn('share', _merge_scoped_limits(self._with_shares(shares))['seven_day_fable'])
+
+    def test_share_added_to_existing_top_level_field_without_mutating_input(self):
+        """An existing top-level field keeps its numbers, gains the share, and the input stays untouched."""
+        data = self._with_shares([{'limit_index': 2, 'used_percent_of_weekly': 38, 'allowance_percent_of_weekly': 50}])
+        data['seven_day_fable'] = {'utilization': 75.7, 'resets_at': _SEVEN_DAY_RESET}
+        result = _merge_scoped_limits(data)
+        self.assertEqual(result['seven_day_fable']['utilization'], 75.7)
+        self.assertEqual(result['seven_day_fable']['share']['used'], 38.0)
+        self.assertNotIn('share', data['seven_day_fable'])
+
+
 # ---------------------------------------------------------------------------
 # _model_slug
 # ---------------------------------------------------------------------------

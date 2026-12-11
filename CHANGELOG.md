@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Estimated energy section in the popup, showing electricity use for the current week and month. Computed from token counts already logged locally by Claude Code (`~/.claude/projects/**/*.jsonl`) - a different, local-only data source from the OAuth usage API, which has no token counts, only quota percentages. Anthropic does not publish a per-token energy figure, so this is an order-of-magnitude estimate using configurable Wh/1K-token rates; see [docs/energy-estimate.md](docs/energy-estimate.md) for the methodology. Disable with `"energy_enabled": false`
 - `energy_refresh_interval_hours` (default `1`) - how often the background thread rescans transcripts for the energy estimate
+- Every usage bar shows where your current pace leads by the reset: a faint extension of the bar and a short note such as "~72% at reset", in red when the quota runs out first
+- When a model has its own weekly limit, such as Fable, its part of the weekly bar is striped like the model's own bar, and hovering the bar shows the numbers, e.g. "Fable 39% (up to 50%) · other models 29%"
 
 ### Fixed
 

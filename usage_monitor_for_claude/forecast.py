@@ -124,7 +124,9 @@ def usage_forecast(field: str, usage: dict[str, Any], history: dict[str, dict[st
     dict or None
         Chart payload with ``x`` as the wall-clock share of the window
         (0.0-1.0) and ``y`` as utilization (0-100), or None when the field
-        has no period, no reset window, or no utilization.
+        has no period, no reset window, or no utilization.  ``summary`` is
+        the sentence below the chart, ``short_summary`` the same without
+        its "At this pace" lead, for the line below a bar.
     """
     entry = usage.get(field)
     period = field_period(field)
@@ -167,6 +169,7 @@ def usage_forecast(field: str, usage: dict[str, Any], history: dict[str, dict[st
         'projection': [],
         'runs_out': False,
         'summary': '',
+        'short_summary': '',
     }
 
     elapsed_now = fraction_at(now)
@@ -189,9 +192,13 @@ def usage_forecast(field: str, usage: dict[str, Any], history: dict[str, dict[st
     forecast['projection'] = projection
     forecast['runs_out'] = end < reset
     if end < reset:
-        forecast['summary'] = T['forecast_runs_out'].format(when=_approximate_time(end, period, now))
+        when = _approximate_time(end, period, now)
+        forecast['summary'] = T['forecast_runs_out'].format(when=when)
+        forecast['short_summary'] = T['pace_runs_out'].format(when=when)
     else:
-        forecast['summary'] = T['forecast_at_reset'].format(pct=f'{min(100.0, rate):.0f}')
+        pct_text = f'{min(100.0, rate):.0f}'
+        forecast['summary'] = T['forecast_at_reset'].format(pct=pct_text)
+        forecast['short_summary'] = T['pace_at_reset'].format(pct=pct_text)
 
     return forecast
 

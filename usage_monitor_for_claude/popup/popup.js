@@ -402,6 +402,75 @@ function formatCountdown(totalSeconds) {
     return translations.duration_m.replace('{m}', totalMin);
 }
 
+/**
+ * Show the models' shares of a quota: striped segments on its bar, named in
+ * the bar's tooltip, and a striped fill on the bar of a model's own limit.
+ * A chart has no bar and shows none of this.
+ */
+function renderShares(div, entry) {
+    const container = div.querySelector('.bar-container');
+    if (!container) return;
+
+    for (const s of container.querySelectorAll('.bar-share')) s.remove();
+    for (const segment of entry.segments || []) {
+        const s = document.createElement('div');
+        s.className = 'bar-share';
+        s.style.left = `${segment.left * 100}%`;
+        s.style.width = `${segment.width * 100}%`;
+        container.appendChild(s);
+    }
+    container.title = entry.share_title || '';
+    container.querySelector('.bar-fill').classList.toggle('striped', !!entry.striped);
+}
+
+/**
+ * Show where the current pace leads a quota by its reset: a faint extension
+ * of the fill up to the projected value, warning-coloured when the quota
+ * runs out first.
+ */
+function renderPace(container, entry) {
+    let projection = container.querySelector('.bar-projection');
+    if (!entry.pace) {
+        if (projection) projection.remove();
+        return;
+    }
+    if (!projection) {
+        projection = document.createElement('div');
+        projection.className = 'bar-projection';
+        container.appendChild(projection);
+    }
+    projection.style.width = `${entry.pace.rel * 100}%`;
+    projection.classList.toggle('warn', !!entry.pace.warn);
+}
+
+/**
+ * The line below a bar: the reset time on the left, the pace on the right
+ * (its full sentence as the tooltip).  Removed when it would be empty.
+ */
+function renderFooter(div, entry) {
+    const paceText = entry.pace ? entry.pace.text : '';
+    let footer = div.querySelector('.bar-footer');
+    if (!entry.reset_text && !paceText) {
+        if (footer) footer.remove();
+        return;
+    }
+    if (!footer) {
+        footer = document.createElement('div');
+        footer.className = 'bar-footer';
+        const reset = document.createElement('span');
+        reset.className = 'reset-text';
+        const pace = document.createElement('span');
+        pace.className = 'pace-text';
+        footer.append(reset, pace);
+        div.appendChild(footer);
+    }
+    footer.querySelector('.reset-text').textContent = entry.reset_text || '';
+    const pace = footer.querySelector('.pace-text');
+    pace.textContent = paceText;
+    pace.title = entry.pace ? entry.pace.title : '';
+    pace.classList.toggle('warn', !!(entry.pace && entry.pace.warn));
+}
+
 function updateUsageBars(entries) {
     // Rebuild whenever the field set changes, not only the count - after an
     // account switch the same number of bars can carry different quotas, and
@@ -474,13 +543,9 @@ function createBarElement(entry) {
     }
 
     div.append(header, container);
-
-    if (entry.reset_text) {
-        const reset = document.createElement('div');
-        reset.className = 'reset-text';
-        reset.textContent = entry.reset_text;
-        div.appendChild(reset);
-    }
+    renderPace(container, entry);
+    renderShares(div, entry);
+    renderFooter(div, entry);
 
     return div;
 }
@@ -513,17 +578,9 @@ function updateBarElement(div, entry) {
         container.appendChild(d);
     }
 
-    let resetEl = div.querySelector('.reset-text');
-    if (entry.reset_text) {
-        if (!resetEl) {
-            resetEl = document.createElement('div');
-            resetEl.className = 'reset-text';
-            div.appendChild(resetEl);
-        }
-        resetEl.textContent = entry.reset_text;
-    } else if (resetEl) {
-        resetEl.remove();
-    }
+    renderPace(container, entry);
+    renderShares(div, entry);
+    renderFooter(div, entry);
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -570,6 +627,7 @@ function updateChartElement(div, entry) {
     div.querySelector('.reset-text').textContent = entry.reset_text;
     div.querySelector('.forecast-summary').textContent = entry.chart.summary;
     drawChart(div.querySelector('.forecast-chart'), entry.chart);
+    renderShares(div, entry);
 }
 
 /**

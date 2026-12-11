@@ -253,6 +253,94 @@ console.log(JSON.stringify({ text: els.extraBalance.textContent, display: els.ex
 
 
 @unittest.skipUnless(_NODE, 'Node.js not available')
+class TestModelShares(unittest.TestCase):
+    """Tests for the models' shares of a quota: striped segments named in the bar's tooltip, and a striped own-limit bar."""
+
+    def test_segments_and_tooltip_rendered(self):
+        result = _run_scenario('''
+updateUsageBars([makeEntry({ key: 'seven_day', segments: [{ model: 'Fable', left: 0, width: 0.38 }], share_title: 'Fable 38% (up to 50%)' })]);
+const container = els.usageBars.children[0].querySelector('.bar-container');
+console.log(JSON.stringify({
+    shares: container.querySelectorAll('.bar-share').map((s) => [s.style.left, s.style.width]),
+    title: container.title,
+    striped: container.querySelector('.bar-fill').classList.contains('striped'),
+}));
+''')
+        self.assertEqual(result, {'shares': [['0%', '38%']], 'title': 'Fable 38% (up to 50%)', 'striped': False})
+
+    def test_own_limit_bar_striped(self):
+        result = _run_scenario('''
+updateUsageBars([makeEntry({ key: 'seven_day_fable', striped: true })]);
+console.log(JSON.stringify({ striped: els.usageBars.children[0].querySelector('.bar-fill').classList.contains('striped') }));
+''')
+        self.assertEqual(result, {'striped': True})
+
+    def test_update_replaces_and_removes(self):
+        """An update redraws the segments; once the share is gone, segments and tooltip go too."""
+        result = _run_scenario('''
+updateUsageBars([makeEntry({ key: 'seven_day', segments: [{ model: 'Fable', left: 0, width: 0.38 }], share_title: 'Fable 38%' })]);
+const container = els.usageBars.children[0].querySelector('.bar-container');
+updateUsageBars([makeEntry({ key: 'seven_day', segments: [{ model: 'Fable', left: 0, width: 0.4 }], share_title: 'Fable 40%' })]);
+const updated = { widths: container.querySelectorAll('.bar-share').map((s) => s.style.width), title: container.title };
+updateUsageBars([makeEntry({ key: 'seven_day', segments: [], share_title: '' })]);
+console.log(JSON.stringify({ updated, after: { shares: container.querySelectorAll('.bar-share').length, title: container.title } }));
+''')
+        self.assertEqual(result, {'updated': {'widths': ['40%'], 'title': 'Fable 40%'}, 'after': {'shares': 0, 'title': ''}})
+
+    def test_chart_entry_ignores_shares(self):
+        result = _run_scenario('''
+translations = { forecast_now: 'Now' };
+updateUsageBars([makeEntry({ key: 'seven_day', chart: makeChart(), segments: [{ model: 'Fable', left: 0, width: 0.38 }], share_title: 'Fable 38%' })]);
+console.log(JSON.stringify({ shares: els.usageBars.children[0].querySelectorAll('.bar-share').length }));
+''')
+        self.assertEqual(result, {'shares': 0})
+
+
+@unittest.skipUnless(_NODE, 'Node.js not available')
+class TestBarPace(unittest.TestCase):
+    """Tests for the pace: a faint extension of the fill and the line below the bar."""
+
+    def test_projection_and_footer_rendered(self):
+        result = _run_scenario('''
+updateUsageBars([makeEntry({ key: 'seven_day', reset_text: 'Resets Fri', pace: { rel: 0.71, warn: false, text: '~71% at reset', title: 'At this pace: ~71% at reset' } })]);
+const entry = els.usageBars.children[0];
+const projection = entry.querySelector('.bar-projection');
+const pace = entry.querySelector('.pace-text');
+console.log(JSON.stringify({
+    width: projection.style.width, warn: projection.classList.contains('warn'),
+    reset: entry.querySelector('.bar-footer').querySelector('.reset-text').textContent, pace: pace.textContent, title: pace.title,
+}));
+''')
+        self.assertEqual(result, {'width': '71%', 'warn': False, 'reset': 'Resets Fri', 'pace': '~71% at reset', 'title': 'At this pace: ~71% at reset'})
+
+    def test_running_out_is_a_warning(self):
+        result = _run_scenario('''
+updateUsageBars([makeEntry({ key: 'seven_day', pace: { rel: 1, warn: true, text: 'empty ~Mon', title: 'At this pace: empty ~Mon' } })]);
+const entry = els.usageBars.children[0];
+console.log(JSON.stringify({ bar: entry.querySelector('.bar-projection').classList.contains('warn'), text: entry.querySelector('.pace-text').classList.contains('warn') }));
+''')
+        self.assertEqual(result, {'bar': True, 'text': True})
+
+    def test_update_changes_then_removes_pace(self):
+        """Without a pace the extension goes, the reset time stays; without either the line goes."""
+        result = _run_scenario('''
+updateUsageBars([makeEntry({ key: 'seven_day', reset_text: 'Resets Fri', pace: { rel: 0.71, warn: false, text: '~71% at reset', title: '' } })]);
+const entry = els.usageBars.children[0];
+updateUsageBars([makeEntry({ key: 'seven_day', reset_text: 'Resets Fri', pace: { rel: 0.8, warn: false, text: '~80% at reset', title: '' } })]);
+const updated = { width: entry.querySelector('.bar-projection').style.width, pace: entry.querySelector('.pace-text').textContent };
+updateUsageBars([makeEntry({ key: 'seven_day', reset_text: 'Resets Fri', pace: null })]);
+const noPace = { projection: !!entry.querySelector('.bar-projection'), pace: entry.querySelector('.pace-text').textContent, reset: entry.querySelector('.reset-text').textContent };
+updateUsageBars([makeEntry({ key: 'seven_day', reset_text: '', pace: null })]);
+console.log(JSON.stringify({ updated, noPace, footer: !!entry.querySelector('.bar-footer') }));
+''')
+        self.assertEqual(result, {
+            'updated': {'width': '80%', 'pace': '~80% at reset'},
+            'noPace': {'projection': False, 'pace': '', 'reset': 'Resets Fri'},
+            'footer': False,
+        })
+
+
+@unittest.skipUnless(_NODE, 'Node.js not available')
 class TestForecastChart(unittest.TestCase):
     """Tests for a usage entry drawn as a forecast chart in place of its bar."""
 

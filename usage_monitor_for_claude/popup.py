@@ -114,6 +114,63 @@ def _prepaid_balance_text(prepaid: dict[str, Any] | None) -> str:
     return T['extra_usage_balance'].format(balance=balance)
 
 
+def _model_shares(usage: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    """Group the ``share`` entries of model-scoped quotas by the quota they are a part of."""
+    shares: dict[str, list[dict[str, Any]]] = {}
+    for entry in usage.values():
+        share = entry.get('share') if isinstance(entry, dict) else None
+        if not isinstance(share, dict) or not isinstance(share.get('of'), str):
+            continue
+        shares.setdefault(share['of'], []).append(share)
+
+    return shares
+
+
+def _share_segments(shares: list[dict[str, Any]], utilization: float) -> tuple[list[dict[str, Any]], str]:
+    """Return the bar segments and the tooltip text for the model shares of one quota.
+
+    Each segment starts where the previous one ends; the text names each
+    model with its share (and the most it may use, when known), then what
+    the remaining models used.
+    """
+    segments: list[dict[str, Any]] = []
+    parts: list[str] = []
+    offset = 0.0
+    for share in shares:
+        used = share.get('used') or 0.0
+        allowance = share.get('allowance')
+        segments.append({'model': share.get('model', ''), 'left': min(1.0, offset / 100), 'width': max(0.0, min(1.0 - offset / 100, used / 100))})
+        offset += used
+        if allowance is None:
+            parts.append(f"{share.get('model', '')} {used:.0f}%")
+        else:
+            parts.append(T['share_part'].format(model=share.get('model', ''), used=f'{used:.0f}', allowance=f'{allowance:.0f}'))
+
+    rest = utilization - offset
+    if rest >= 0.5:
+        parts.append(T['share_rest'].format(pct=f'{rest:.0f}'))
+
+    return segments, ' \u00b7 '.join(parts)
+
+
+def _bar_pace(forecast: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Return where the current pace leads a bar by its reset, or None when there is no projection.
+
+    ``rel`` is the projected utilization at the reset (or 1.0 when the quota
+    runs out first) as a share of the bar, ``text`` the short line below the
+    bar and ``title`` the full sentence for its tooltip.
+    """
+    if not forecast or not forecast['projection']:
+        return None
+
+    return {
+        'rel': max(0.0, min(1.0, forecast['projection'][-1][1] / 100)),
+        'warn': forecast['runs_out'],
+        'text': forecast['short_summary'],
+        'title': forecast['summary'],
+    }
+
+
 def _snapshot_to_dict(
     snap: CacheSnapshot, installations: list[dict[str, str]] | None = None, next_poll_time: float | None = None,
 ) -> dict[str, Any]:
@@ -147,6 +204,7 @@ def _snapshot_to_dict(
         # an entry without a forecast (no period, no reset window) keeps its bar.
         chart_field = resolve_icon_fields(ICON_FIELDS, POPUP_FIELDS, snap.usage)[0][0] if FORECAST_CHART else None
         now = datetime.now(timezone.utc)
+        shares_by_field = _model_shares(snap.usage)
         for label, entry, period, field in _usage_entries(snap.usage):
             if not entry or entry.get('utilization') is None:
                 continue
@@ -155,6 +213,10 @@ def _snapshot_to_dict(
             time_pct = elapsed_pct(resets_at, period, field=field) if period else None
             warn = pct >= 100 or (time_pct is not None and pct > time_pct)
             marker_rel = max(0.0, min(1.0, time_pct / 100)) if time_pct is not None else None
+
+            segments, share_title = _share_segments(shares_by_field[field], pct) if field in shares_by_field else ([], '')
+            forecast = usage_forecast(field, snap.usage, snap.history, now)
+            chart = forecast if field == chart_field else None
 
             usage.append({
                 'key': field,
@@ -165,7 +227,12 @@ def _snapshot_to_dict(
                 'reset_text': time_until(resets_at) if resets_at else '',
                 'dividers': divider_positions(resets_at, period, field=field) if period else [],
                 'marker_rel': marker_rel,
-                'chart': usage_forecast(field, snap.usage, snap.history, now) if field == chart_field else None,
+                'chart': chart,
+                'pace': None if chart else _bar_pace(forecast),
+                'segments': segments,
+                'share_title': share_title,
+                # A model's own limit is drawn striped, like its part of the shared bar.
+                'striped': isinstance(entry.get('share'), dict),
             })
 
     # Extra usage

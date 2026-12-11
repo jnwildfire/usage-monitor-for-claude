@@ -223,6 +223,12 @@ def _merge_scoped_limits(data: dict[str, Any]) -> dict[str, Any]:
     field is marked ``from_account_limits``, so it stays visible even when
     its inherited prefix is not a name the field-name parser can read.
 
+    When the response says how much of its group's limit a scoped limit has
+    used (``weekly_scoped_shares``, matched by ``limit_index``), the field
+    also carries a ``share`` entry: the field it is a part of, the model's
+    display name, the percentage of that field used by this model and the
+    percentage this model may use at most.
+
     Parameters
     ----------
     data : dict
@@ -256,8 +262,9 @@ def _merge_scoped_limits(data: dict[str, Any]) -> dict[str, Any]:
         if group and resets_at and resets_at in reset_to_field:
             group_prefix.setdefault(group, reset_to_field[resets_at])
 
+    shares = _scoped_shares(data)
     merged = dict(data)
-    for limit in limits:
+    for index, limit in enumerate(limits):
         if not isinstance(limit, dict):
             continue
         model = (limit.get('scope') or {}).get('model') or {}
@@ -267,11 +274,54 @@ def _merge_scoped_limits(data: dict[str, Any]) -> dict[str, Any]:
             continue
 
         field = f'{prefix}_{_model_slug(display_name)}'
-        if merged.get(field) is not None:
+        share = shares.get(index)
+        if share is not None:
+            share = {'of': prefix, 'model': display_name, **share}
+
+        existing = merged.get(field)
+        if existing is not None:
+            if share is not None and isinstance(existing, dict):
+                merged[field] = {**existing, 'share': share}
             continue
         merged[field] = {'utilization': float(limit.get('percent') or 0), 'resets_at': limit.get('resets_at'), 'from_account_limits': True}
+        if share is not None:
+            merged[field]['share'] = share
 
     return merged
+
+
+def _scoped_shares(data: dict[str, Any]) -> dict[int, dict[str, float | None]]:
+    """Map a ``limits`` index to the share of its group's limit that model has used.
+
+    Reads ``weekly_scoped_shares``, an undocumented block, so every entry is
+    type-checked: an entry is kept only when ``limit_index`` is an integer
+    and ``used_percent_of_weekly`` a number.  ``allowance`` is ``None`` when
+    the response gives no number for it.
+    """
+    entries = data.get('weekly_scoped_shares')
+    if not isinstance(entries, list):
+        return {}
+
+    shares: dict[int, dict[str, float | None]] = {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        index = entry.get('limit_index')
+        used = entry.get('used_percent_of_weekly')
+        if not _is_int(index) or not _is_number(used):
+            continue
+        allowance = entry.get('allowance_percent_of_weekly')
+        shares[index] = {'used': float(used), 'allowance': float(allowance) if _is_number(allowance) else None}
+
+    return shares
+
+
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
 def _model_slug(display_name: str) -> str:

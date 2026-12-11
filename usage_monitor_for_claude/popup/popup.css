@@ -151,6 +151,8 @@ dl > div {
 
 .bar-container {
     position: relative;
+    /* Own stacking context, so the pace projection can sit below the fill and still above the track. */
+    isolation: isolate;
     height: 8px;
     background: var(--bar-bg);
     overflow: hidden;
@@ -164,6 +166,33 @@ dl > div {
         transition: width 0.3s ease, background-color 0.3s ease;
 
         &.warn { background: var(--bar-fg-warn); }
+
+        /* The bar of a model's own limit, striped like its part of the shared bar. */
+        &.striped { background-image: repeating-linear-gradient(135deg, var(--bar-bg) 0 2px, transparent 2px 5px); }
+    }
+
+    /* Where the current pace leads by the reset: a faint extension of the fill. */
+    & .bar-projection {
+        position: absolute;
+        top: 0;
+        left: 0;
+        height: 100%;
+        background: var(--bar-fg);
+        opacity: 0.3;
+        z-index: -1;
+        transition: width 0.3s ease;
+
+        &.warn { background: var(--bar-fg-warn); opacity: 0.45; }
+    }
+
+    /* A model's share of the quota: stripes in the bar's background colour over the fill. */
+    & .bar-share {
+        position: absolute;
+        top: 0;
+        height: 100%;
+        background: repeating-linear-gradient(135deg, var(--bar-bg) 0 2px, transparent 2px 5px);
+        z-index: 1;
+        transition: left 0.3s ease, width 0.3s ease;
     }
 
     & .bar-divider {
@@ -210,9 +239,9 @@ dl > div {
     & .end-dot.warn { fill: var(--bar-fg-warn); }
 }
 
-/* Reset time and forecast summary share one row; a summary too long for it
-   wraps onto a second, right-aligned line. */
-.chart-footer {
+/* Reset time and forecast summary (or pace) share one row; a summary too
+   long for it wraps onto a second, right-aligned line. */
+.chart-footer, .bar-footer {
     display: flex;
     justify-content: space-between;
     align-items: baseline;
@@ -221,12 +250,14 @@ dl > div {
     & > .reset-text { flex-shrink: 0; }
 }
 
-.forecast-summary {
+.forecast-summary, .pace-text {
     margin-left: auto;
     font-size: 12px;
     color: var(--fg-dim);
     text-align: right;
 }
+
+.pace-text.warn { color: var(--bar-fg-warn); }
 
 .reset-text {
     font-size: 12px;

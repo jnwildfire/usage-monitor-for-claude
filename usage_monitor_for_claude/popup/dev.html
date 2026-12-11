@@ -58,6 +58,7 @@
 <div class="dev-controls">
     <select id="langSelect" title="Language"></select>
     <button onclick="loadPreset('full')">Full data</button>
+    <button onclick="loadPreset('shares')">Model shares &amp; pace</button>
     <button onclick="loadPreset('minimal')">Minimal (next update)</button>
     <button onclick="loadPreset('error')">Error state</button>
     <button onclick="loadPreset('refreshing')">Refreshing (hours)</button>
@@ -105,6 +106,25 @@ const PRESETS = {
             { name: 'VS Code', version: '2.1.69' },
             { name: 'Cursor', version: '2.1.65' },
         ],
+        status: () => ({ last_success_time: now() - 3, next_poll_time: now() + 20, refreshing: false, error: null }),
+    },
+    // A model with its own limit inside the weekly one, and the pace on each bar.
+    shares: {
+        profile: { email: 'user@example.com', plan: 'Ultra' },
+        usage: [
+            { unit: 'week', suffix: '7 day', pct: 66, warn: false,
+              reset: { kind: 'weekday', day: 'Fri', clock: '10:00' }, dividers: [0.143, 0.286, 0.429, 0.571, 0.714, 0.857], marker_rel: 0.86,
+              shares: [{ model: 'Fable', used: 38, allowance: 50 }], pace: { pct: 71 } },
+            { unit: 'week', suffix: 'Fable', pct: 76, warn: false, striped: true,
+              reset: { kind: 'weekday', day: 'Fri', clock: '10:00' }, dividers: [0.143, 0.286, 0.429, 0.571, 0.714, 0.857], marker_rel: 0.86,
+              pace: { pct: 82 } },
+            // A pace that runs out before the reset.
+            { unit: 'hour', suffix: '5hr', pct: 70, warn: true,
+              reset: { kind: 'in', duration: '2h 30m', clock: '14:30' }, dividers: [0.2, 0.4, 0.6, 0.8], marker_rel: 0.5,
+              pace: { runs_out: '15:40' } },
+        ],
+        extra: null,
+        installations: [{ name: 'CLI', version: '2.1.69' }],
         status: () => ({ last_success_time: now() - 3, next_poll_time: now() + 20, refreshing: false, error: null }),
     },
     minimal: {
@@ -230,6 +250,29 @@ function resolveForecast(loc, preset) {
     };
 }
 
+// Segments and tooltip for the model shares of a preset entry (see popup._share_segments).
+function resolveShares(loc, entry) {
+    const shares = entry.shares || [];
+    let offset = 0;
+    const segments = shares.map((share) => {
+        const segment = { model: share.model, left: offset / 100, width: share.used / 100 };
+        offset += share.used;
+        return segment;
+    });
+    const parts = shares.map((share) => loc.share_part.replace('{model}', share.model).replace('{used}', share.used).replace('{allowance}', share.allowance));
+    if (shares.length && entry.pct - offset >= 0.5) parts.push(loc.share_rest.replace('{pct}', entry.pct - offset));
+    return { segments, share_title: parts.join(' \u00b7 '), striped: !!entry.striped };
+}
+
+// Pace below a bar from a semantic preset (see popup._bar_pace).
+function resolvePace(loc, pace) {
+    if (!pace) return null;
+    if (pace.runs_out) {
+        return { rel: 1, warn: true, text: loc.pace_runs_out.replace('{when}', pace.runs_out), title: loc.forecast_runs_out.replace('{when}', pace.runs_out) };
+    }
+    return { rel: pace.pct / 100, warn: false, text: loc.pace_at_reset.replace('{pct}', pace.pct), title: loc.forecast_at_reset.replace('{pct}', pace.pct) };
+}
+
 // Build the data snapshot popup.js consumes from a preset + the active locale.
 function resolveData(name, loc) {
     const preset = PRESETS[name];
@@ -244,6 +287,8 @@ function resolveData(name, loc) {
         dividers: entry.dividers,
         marker_rel: entry.marker_rel,
         chart: resolveForecast(loc, entry.chart),
+        pace: entry.chart ? null : resolvePace(loc, entry.pace),
+        ...resolveShares(loc, entry),
     }));
 
     const extra = preset.extra ? {
